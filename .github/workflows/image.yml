@@ -1,0 +1,62 @@
+# api(backend), web(frontend) 이미지를 빌드해 ECR 에 올립니다.
+# PR 에서는 push 없이 빌드만 확인합니다. ECR push 역할은 main 만 믿습니다 (INFRA 10-base OIDC 조건).
+#
+# 준비 (저장소 Settings → Variables):
+#   AWS_ECR_PUSH_ROLE_ARN  INFRA 10-base output 의 push 역할 ARN (인프라팀이 전달)
+# 변수가 아직 없으면 main push 라도 push 없이 빌드만 하고 끝납니다 (INFRA 준비 전에 병합해도 안전).
+name: image
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  push:
+    runs-on: ubuntu-24.04-arm # EKS 노드가 Graviton(arm64)
+    permissions:
+      contents: read
+      id-token: write # OIDC
+    env:
+      # main push/수동 실행이고 역할 ARN 이 설정돼 있을 때만 ECR 에 올립니다. 그 외(PR 등)는 빌드만 확인합니다
+      PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AWS_ECR_PUSH_ROLE_ARN != '' }}
+    strategy:
+      matrix:
+        include:
+          - name: api
+            context: backend
+            build_args: ""
+          - name: web
+            context: frontend
+            build_args: API_PROXY_TARGET=http://api.maemusae.svc:8000
+    steps:
+      - uses: actions/checkout@v4
+      - if: env.PUSH == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ECR_PUSH_ROLE_ARN }}
+          aws-region: ap-northeast-2
+      - if: env.PUSH == 'true'
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v3
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/arm64
+          push: ${{ env.PUSH == 'true' }}
+          # ECR 저장소가 IMMUTABLE 이라 같은 태그를 다시 못 올립니다. 커밋 SHA 를 태그로 씁니다
+          tags: ${{ steps.ecr.outputs.registry || 'local' }}/${{ matrix.name }}:${{ github.sha }}
+          build-args: ${{ matrix.build_args }}
+          provenance: false
+      - name: digest
+        if: env.PUSH == 'true'
+        run: echo "${{ matrix.name }} ${{ steps.ecr.outputs.registry }}/${{ matrix.name }}@${{ steps.build.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
