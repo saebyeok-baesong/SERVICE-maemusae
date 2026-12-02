@@ -13,19 +13,16 @@ from datetime import UTC, datetime
 from app.core.config import settings
 from app.core.request_context import get_request_id
 
-# 접근 로그 등에서 extra 로 넘기는 필드. JSON 로그에 그대로 실립니다.
-_EXTRA_FIELDS = ("method", "path", "status", "duration_ms")
-
-
 _EMAIL_RE = re.compile(r"([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
 # 한국 휴대폰·일반 전화 (010-1234-5678, 01012345678, +82 10 1234 5678, 02-123-4567). 앞뒤가 숫자면 건너뜀
 _PHONE_RE = re.compile(r"(?<![\d])(?:\+?82[- ]?|0)(?:1[016789]|[2-6]\d?)[- ]?\d{3,4}[- ]?\d{4}(?![\d])")
-
+_EXTRA_FIELDS = ("method", "path", "route", "status", "duration_ms")
+_SECRET_RE = re.compile(r"(?i)(Bearer\s+[A-Za-z0-9._\-]+|sk-[A-Za-z0-9_\-]{16,})")
 
 def redact_pii(text: str) -> str:
-    """이메일은 k***@example.com, 전화번호는 [전화번호] 로 가립니다"""
     text = _EMAIL_RE.sub(r"\1***@\2", text)
-    return _PHONE_RE.sub("[전화번호]", text)
+    text = _PHONE_RE.sub("[전화번호]", text)
+    return _SECRET_RE.sub("[REDACTED]", text)
 
 
 class PiiRedactFilter(logging.Filter):
@@ -50,6 +47,8 @@ class RequestIdFilter(logging.Filter):
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
+        if hasattr(record, "audit_event"):
+            return json.dumps(record.audit_event, ensure_ascii=False)
         data = {
             "time": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="milliseconds"),
             "level": record.levelname,

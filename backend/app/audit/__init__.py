@@ -1,0 +1,1 @@
+"""보안 감사 로그(audit_logs)와 사건(security_incidents) 저장·조회 모듈."""  # audit 패키지 설명 및 모듈 인식용 초기화 파일

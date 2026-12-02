@@ -15,3 +15,18 @@ def set_request_id(value: str | None):
 
 def reset_request_id(token) -> None:
     _request_id.reset(token)
+
+
+_client_ip: ContextVar[str | None] = ContextVar("client_ip", default=None)
+
+
+def get_client_ip() -> str | None:
+    return _client_ip.get()
+
+
+def set_client_ip(value: str | None):
+    return _client_ip.set(value)
+
+
+def reset_client_ip(token) -> None:
+    _client_ip.reset(token)

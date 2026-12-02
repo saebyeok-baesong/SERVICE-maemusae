@@ -2,12 +2,13 @@
 
 import pytest
 
-from app.core.config import EXAMPLE_JWT_SECRET_KEY, Settings
+from app.core.config import EXAMPLE_AUDIT_HMAC_KEY, EXAMPLE_JWT_SECRET_KEY, Settings
 
 SAFE = {
     "app_env": "production",
     "database_url": "postgresql+psycopg://u:p@db.example.com:5432/meerkit",
     "jwt_secret_key": "x" * 64,
+    "audit_hmac_key": "a" * 64,
     "cookie_secure": True,
     "cors_origins": "https://meerkit.example.com",
     "mail_backend": "smtp",
@@ -33,6 +34,8 @@ def test_local_is_never_checked():
     [
         ({"jwt_secret_key": "short"}, "JWT_SECRET_KEY"),
         ({"jwt_secret_key": EXAMPLE_JWT_SECRET_KEY}, "JWT_SECRET_KEY"),
+        ({"audit_hmac_key": "short"}, "AUDIT_HMAC_KEY"),
+        ({"audit_hmac_key": EXAMPLE_AUDIT_HMAC_KEY}, "AUDIT_HMAC_KEY"),
         ({"cookie_secure": False}, "COOKIE_SECURE"),
         ({"cors_origins": "http://localhost:3000"}, "CORS_ORIGINS"),
         ({"cors_origins": ""}, "CORS_ORIGINS"),
