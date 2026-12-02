@@ -4,9 +4,10 @@
 #    백엔드, 프론트엔드는 호스트에서 uv, npm 으로 띄웁니다. 자세한 순서는 README "직접 실행하고 싶다면".
 #
 # 2) 전체 컨테이너 (profile app): docker compose --profile app up -d --build --wait
-#    db, mailpit, s3(S3Mock), migrate, api, proxy 를 띄웁니다. 브라우저는 http://localhost:8080 으로 들어옵니다.
-#    proxy 가 /api 는 api 컨테이너로, 나머지는 프론트엔드로 보냅니다 (EKS 의 Traefik 과 같은 경로 구조).
-#    프론트엔드 운영 이미지(#5)가 생기기 전까지는 호스트에서 `cd frontend && npm run dev` 로 3000 번을 띄웁니다.
+#    db, mailpit, s3(S3Mock), migrate, api, web, proxy 를 띄웁니다. 브라우저는 http://localhost:8080 으로 들어옵니다.
+#    proxy 가 /api 는 api 컨테이너로, 나머지는 web 컨테이너로 보냅니다 (EKS 의 Traefik 과 같은 경로 구조).
+#    프론트 코드를 자주 고치며 HMR 이 필요하면 WEB_UPSTREAM=host.docker.internal:3000 으로 바꾸고 호스트에서
+#    `cd frontend && npm run dev` 를 띄우세요 (web 컨테이너는 그대로 둬도 안 씁니다).
 #    설정 값은 compose/backend.env (로컬 전용 값만 둡니다). OpenAI 키는 루트 .env 의 OPENAI_API_KEY 로 넘깁니다.
 services:
   db:
@@ -83,30 +84,34 @@ services:
       timeout: 3s
       retries: 20
 
-  # EKS 의 Traefik 자리. /api 는 api, 나머지는 프론트엔드
+  # 프론트엔드 운영 이미지(#5). API 요청은 proxy 가 먼저 나누므로 web 컨테이너 자체는 api 주소를 몰라도 됩니다.
+  # NEXT_PUBLIC_SITE_URL 은 next build 때 번들(sitemap, OG 등)에 고정되므로 런타임 environment 가 아니라 build.args 로 넘깁니다
+  web:
+    profiles: [app]
+    image: watchnyang-web:local
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_SITE_URL: http://localhost:8080
+
+  # EKS 의 Traefik 자리. /api 는 api, 나머지는 web(프론트엔드)
   proxy:
     profiles: [app]
     image: nginx:1.29-alpine
     environment:
-      # 프론트엔드 주소. 운영 이미지(#5)가 생기면 web:3000 으로 바꾸고 아래 web 서비스 주석을 풉니다
-      WEB_UPSTREAM: ${WEB_UPSTREAM:-host.docker.internal:3000}
+      # 기본은 web 컨테이너. 호스트의 npm run dev(HMR)를 쓰려면 host.docker.internal:3000 으로 바꿉니다
+      WEB_UPSTREAM: ${WEB_UPSTREAM:-web:3000}
     volumes:
       - ./compose/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
     ports:
       - "${PROXY_PORT:-8080}:80"
     extra_hosts:
-      - "host.docker.internal:host-gateway" # Linux 에서도 호스트의 npm run dev 에 닿게 합니다
+      - "host.docker.internal:host-gateway" # WEB_UPSTREAM 을 호스트 npm run dev 로 바꿔 쓸 때 Linux 에서도 닿게 합니다
     depends_on:
       api:
         condition: service_healthy
-
-  # 프론트엔드 운영 이미지(#5) merge 뒤에 주석을 풉니다. API 주소는 proxy 가 나누므로 빌드 인자가 필요 없습니다
-  # web:
-  #   profiles: [app]
-  #   image: watchnyang-web:local
-  #   build: ./frontend
-  #   environment:
-  #     NEXT_PUBLIC_SITE_URL: http://localhost:8080
+      web:
+        condition: service_started
 
 volumes:
   pgdata:
