@@ -27,7 +27,8 @@ npx @snackcup/meerkit setup
 ```text
 frontend/             Next.js + shadcn/ui (킷 코드는 src/meerkit, 설정은 meerkit.config.ts)
 backend/              FastAPI + SQLAlchemy + Alembic + PostgreSQL
-docker-compose.yml    로컬 DB (PostgreSQL)
+docker-compose.yml    로컬 DB (PostgreSQL), 전체 컨테이너 실행(profile app)
+compose/              전체 컨테이너 실행용 설정 (backend.env, nginx)
 ```
 
 ## 직접 실행하고 싶다면
@@ -39,6 +40,29 @@ uv run uvicorn app.main:app --reload
 # 다른 터미널
 cd frontend && npm install && npm run dev
 ```
+
+## 컨테이너로 실행하기 (docker compose)
+
+백엔드, 프론트엔드, DB, 메일함, 파일 저장소, 앞단 프록시를 전부 컨테이너로 띄웁니다. 운영(EKS)과 같은 경로 구조로 확인할 때 씁니다.
+
+```bash
+docker compose --profile app up -d --build --wait
+```
+
+| 주소 | 내용 |
+| --- | --- |
+| http://localhost:8080 | 화면. `/api` 는 api 컨테이너로, 나머지는 web 컨테이너로 갑니다 |
+| http://localhost:8000/docs | API 문서 (api 컨테이너 직접) |
+| http://localhost:8025 | 가입 인증 메일 (Mailpit) |
+| http://localhost:9090 | 파일 저장소 (S3Mock, `meerkit-public`, `meerkit-private` 버킷) |
+
+- 로그인: `admin` / `meerkit-local-admin` (`migrate` 컨테이너가 마이그레이션 뒤에 만듭니다)
+- 설정 값은 `compose/backend.env` 에 있습니다. 로컬 전용 값만 둡니다.
+- AI 분석은 기본이 가짜 LLM(`LLM_PROVIDER=fake`)입니다. 실제 모델로 돌리려면 루트 `.env` 에 `LLM_PROVIDER=openai`, `OPENAI_API_KEY=...` 를 넣고 다시 `up` 합니다. 가짜 LLM 은 요구사항을 만들지 않으므로 확정까지 확인하려면 후보를 직접 하나 추가합니다.
+- 포트가 겹치면 루트 `.env` 에서 `DB_PORT`, `API_PORT`, `PROXY_PORT`, `S3_PORT` 를 바꿉니다.
+- 프론트엔드 코드를 자주 고치며 화면 자동 갱신(HMR)이 필요하면, web 컨테이너 대신 호스트에서 `cd frontend && npm run dev` 를 띄우고 루트 `.env` 에 `WEB_UPSTREAM=host.docker.internal:3000` 을 넣은 뒤 `docker compose --profile app up -d --build proxy` 로 proxy 만 다시 띄웁니다.
+- 코드를 고친 뒤에는 `docker compose --profile app up -d --build` 로 다시 빌드합니다 (web 은 `next build` 가 다시 돌아 느릴 수 있습니다. 위 HMR 방법이 더 빠릅니다).
+- 내리기: `docker compose --profile app down` (DB 까지 지우려면 `-v`). S3Mock 에 올린 파일은 컨테이너와 함께 사라집니다.
 
 ### PostgreSQL 16 → 17 로 바뀌었습니다 (기존 로컬 DB가 있다면)
 
