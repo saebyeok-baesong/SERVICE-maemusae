@@ -1,37 +1,63 @@
-# MeerKit 프로젝트
+# Watch냥
 
-미어캣(meerkat) + 키트(kit). 무리를 위해 망을 봐 주는 미어캣처럼, 인증과 권한 같은 공통 기반이 서비스를 받쳐 주는 AI 서비스 스타터킷입니다.
+> 밤새 지켜보고, 아침에 보고서 한 장으로 말합니다.
 
-## 시작하기
+Watch냥은 보안 이벤트와 장애 로그를 쌓아 두고, 사람이 아침에 한 번에 확인할 수 있는 보고서로 만들어 주는 서비스입니다. 인프라·보안·서비스 합반 프로젝트의 **서비스(풀스택)** 저장소입니다.
 
-```bash
-npx @snackcup/meerkit setup
+## 왜 만들었나
+
+- 문제: 보안·장애 로그를 매일 사람이 직접 모으고 정리해 보고하는 일이 반복됩니다. 급한 장애는 누가 언제 조치했는지 흩어져 남습니다.
+- 해결: 로그를 자동으로 모아 보고서 초안을 만들고, 사람이 검토·승인한 뒤에만 전달합니다. "AI가 대신 쓰는 것"보다 **"믿고 쓸 수 있는 것"** 을 우선합니다.
+
+## 보고서 2종
+
+| 보고서 | 내용 |
+| --- | --- |
+| 일일 보고서 | 전날 보안·장애 기록을 요약합니다. 긴급 조치가 있었다면 사후 보고로 함께 적습니다. |
+| 긴급 장애 조치 보고서 | 장애가 나면 Discord로 알리고, OPS의 장애 DB를 확인해 초안을 만듭니다. 서비스 쪽 답이 30분 넘게 없으면 먼저 조치한 뒤 보고합니다. |
+
+## 원칙
+
+- 보고서의 모든 항목에 근거(원본 로그 ID 또는 장애 번호)를 연결합니다.
+- 사람이 검토·승인한 뒤에만 전달합니다.
+- 권한 검증과 조회 기록이 있을 때만 원문을 보여 줍니다.
+
+## 역할 분담
+
+| 팀 | 맡는 일 |
+| --- | --- |
+| 풀스택(이 저장소) | 대시보드, 로그 목록/상세, 보고서 생성, 검토·승인·전달 |
+| 인프라 | 로그 수집, 장애 원인 분석·수정 제안, 배포·운영 |
+| 보안 | 로그 형식, 민감정보 마스킹, 공격 검증, 위협 모델링 |
+
+## 흐름
+
+```text
+앱(stdout JSON 로그) → 수집 → S3 → 하루 1회 보안 DB → Watch냥(보고서 초안 → 검토·승인 → 전달)
 ```
 
-환경 점검(Node.js, uv, Docker Desktop) → 라이브러리 설치 → 환경 변수와 비밀키 생성 → DB 실행 → 마이그레이션 → 로컬용 관리자 계정 → 서버 시작까지 자동으로 진행합니다.
-- 이미 끝난 단계는 건너뛰므로 다시 실행해도 안전합니다.
-- 전체 로그는 `meerkit-setup.log`에 남습니다.
-- 서버를 켜지 않고 세팅만 하려면 `npx @snackcup/meerkit setup --no-start`
-- 세팅이 끝난 뒤 서버만 켜려면 `npx @snackcup/meerkit start` (DB, 백엔드 8000, 프론트엔드 3000), 끄려면 `stop`, 상태는 `status`
-- 새 기능 뼈대: `npx @snackcup/meerkit add feature <이름>`, 전체 명령: `npx @snackcup/meerkit --help`
+## 기술 스택
 
-| 서비스 | 주소 |
-| --- | --- |
-| 프론트엔드 | http://localhost:3000 |
-| 백엔드 API 문서 | http://localhost:8000/docs |
+- 프론트엔드: Next.js (`frontend/`)
+- 백엔드: FastAPI, SQLAlchemy, Alembic (`backend/`)
+- DB: PostgreSQL 17
+- 로그: stdout JSON → S3 → 보안 DB
+- 배포: EKS
 
-로컬용 관리자 계정은 `backend/.env`의 `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`입니다. **로컬 전용**이니 운영에서는 반드시 바꾸세요.
+그 밖의 세부 구성은 추후 업데이트합니다.
 
 ## 폴더 구조
 
 ```text
-frontend/             Next.js + shadcn/ui (킷 코드는 src/meerkit, 설정은 meerkit.config.ts)
+frontend/             Next.js + shadcn/ui
 backend/              FastAPI + SQLAlchemy + Alembic + PostgreSQL
-docker-compose.yml    로컬 DB (PostgreSQL), 전체 컨테이너 실행(profile app)
+docker-compose.yml    로컬 DB, 전체 컨테이너 실행(profile app)
 compose/              전체 컨테이너 실행용 설정 (backend.env, nginx)
 ```
 
-## 직접 실행하고 싶다면
+## 로컬에서 실행하기
+
+필요한 것: Docker, Node.js, [uv](https://docs.astral.sh/uv/)
 
 ```bash
 docker compose up -d db
@@ -41,9 +67,16 @@ uv run uvicorn app.main:app --reload
 cd frontend && npm install && npm run dev
 ```
 
-## 컨테이너로 실행하기 (docker compose)
+| 서비스 | 주소 |
+| --- | --- |
+| 프론트엔드 | http://localhost:3000 |
+| 백엔드 API 문서 | http://localhost:8000/docs |
 
-백엔드, 프론트엔드, DB, 메일함, 파일 저장소, 앞단 프록시를 전부 컨테이너로 띄웁니다. 운영(EKS)과 같은 경로 구조로 확인할 때 씁니다.
+로컬용 관리자 계정은 `backend/.env`의 `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`입니다. **로컬 전용**이니 운영에서는 반드시 바꾸세요.
+
+### 컨테이너로 한 번에 실행하기
+
+백엔드, 프론트엔드, DB, 메일함, 파일 저장소, 앞단 프록시를 모두 컨테이너로 띄웁니다. 운영(EKS)과 같은 경로 구조로 확인할 때 씁니다.
 
 ```bash
 docker compose --profile app up -d --build --wait
@@ -51,40 +84,35 @@ docker compose --profile app up -d --build --wait
 
 | 주소 | 내용 |
 | --- | --- |
-| http://localhost:8080 | 화면. `/api` 는 api 컨테이너로, 나머지는 web 컨테이너로 갑니다 |
-| http://localhost:8000/docs | API 문서 (api 컨테이너 직접) |
+| http://localhost:8080 | 화면. `/api`는 api 컨테이너로, 나머지는 web 컨테이너로 갑니다 |
+| http://localhost:8000/docs | API 문서 |
 | http://localhost:8025 | 가입 인증 메일 (Mailpit) |
-| http://localhost:9090 | 파일 저장소 (S3Mock, `meerkit-public`, `meerkit-private` 버킷) |
+| http://localhost:9090 | 파일 저장소 (S3Mock) |
 
-- 로그인: `admin` / `meerkit-local-admin` (`migrate` 컨테이너가 마이그레이션 뒤에 만듭니다)
-- 설정 값은 `compose/backend.env` 에 있습니다. 로컬 전용 값만 둡니다.
-- AI 분석은 기본이 가짜 LLM(`LLM_PROVIDER=fake`)입니다. 실제 모델로 돌리려면 루트 `.env` 에 `LLM_PROVIDER=openai`, `OPENAI_API_KEY=...` 를 넣고 다시 `up` 합니다. 가짜 LLM 은 요구사항을 만들지 않으므로 확정까지 확인하려면 후보를 직접 하나 추가합니다.
-- 포트가 겹치면 루트 `.env` 에서 `DB_PORT`, `API_PORT`, `PROXY_PORT`, `S3_PORT` 를 바꿉니다.
-- 프론트엔드 코드를 자주 고치며 화면 자동 갱신(HMR)이 필요하면, web 컨테이너 대신 호스트에서 `cd frontend && npm run dev` 를 띄우고 루트 `.env` 에 `WEB_UPSTREAM=host.docker.internal:3000` 을 넣은 뒤 `docker compose --profile app up -d --build proxy` 로 proxy 만 다시 띄웁니다.
-- 코드를 고친 뒤에는 `docker compose --profile app up -d --build` 로 다시 빌드합니다 (web 은 `next build` 가 다시 돌아 느릴 수 있습니다. 위 HMR 방법이 더 빠릅니다).
-- 내리기: `docker compose --profile app down` (DB 까지 지우려면 `-v`). S3Mock 에 올린 파일은 컨테이너와 함께 사라집니다.
+- 설정 값은 `compose/backend.env`에 있습니다. 로컬 전용 값만 둡니다.
+- AI 분석은 기본이 가짜 LLM(`LLM_PROVIDER=fake`)입니다.
+- 포트가 겹치면 루트 `.env`에서 `DB_PORT`, `API_PORT`, `PROXY_PORT`, `S3_PORT`를 바꿉니다.
+- 내리기: `docker compose --profile app down` (DB까지 지우려면 `-v`)
 
-### PostgreSQL 16 → 17 로 바뀌었습니다 (기존 로컬 DB가 있다면)
+### 예전 PostgreSQL 16 볼륨이 있다면
 
-운영 DB(RDS)와 CI에 맞춰 `docker-compose.yml`의 DB 이미지를 `postgres:17`로 올렸습니다. 예전에 16으로 만든 `pgdata` 볼륨이 남아 있으면 17 이미지가 그 데이터로 시작하지 못하고 오류를 냅니다.
+DB 이미지가 `postgres:17`로 올라, 16으로 만든 `pgdata` 볼륨은 그대로 시작하지 못합니다. 로컬 데이터를 지워도 되면 아래처럼 새로 만듭니다.
 
-- **로컬 데이터를 지워도 될 때:** 볼륨을 지우고 새로 만듭니다.
+```bash
+docker compose down -v
+docker compose up -d --wait db
+cd backend && uv run alembic upgrade head && uv run python -m app.users.seed
+```
 
-  ```bash
-  docker compose down -v      # pgdata 볼륨 삭제 (로컬 데이터가 사라집니다)
-  docker compose up -d --wait db
-  cd backend && uv run alembic upgrade head && uv run python -m app.users.seed
-  ```
+데이터를 남겨야 하면 16에서 `pg_dump`로 백업한 뒤 17에 `pg_restore`로 복원합니다.
 
-- **로컬 데이터를 남겨야 할 때:** 이미지를 바꾸기 전에(16으로 켜 둔 상태에서) 백업하고, 17로 새로 만든 뒤 복원합니다.
+## 개발할 때
 
-  ```bash
-  docker compose exec -T db pg_dump -U starter -d starter -Fc > starter.dump   # 16에서 백업
-  docker compose down -v && docker compose up -d --wait db                     # 17로 새로 만들기
-  docker compose exec -T db pg_restore -U starter -d starter --no-owner < starter.dump
-  ```
+- 작업 규칙은 [`CLAUDE.md`](CLAUDE.md)에 있습니다. 사람도 같은 규칙을 따릅니다.
+- 기능 하나당 PR 하나로 올리고, PR의 base는 이 저장소의 `main`입니다.
+- 로그 형식 상세는 SPEC 저장소(`saebyeok-baesong/SPEC-watch-nyang`)와 로그 합의 문서를 봅니다.
 
 ## 알아 두세요
 
-- 사용 설명서는 별도 사이트로 배포됩니다. 이 프로젝트에는 설명서 화면이 들어 있지 않고, 웰컴 페이지만 있습니다. 설명서 사이트 주소를 `frontend/.env.example`의 `NEXT_PUBLIC_DOCS_URL`에 넣으면 웰컴 페이지에 Docs 버튼이 나타납니다.
-- 백엔드는 개발 중입니다. 일부 API는 바뀔 수 있습니다.
+- 이 저장소는 SNACKCUP/maemusae(MeerKit 스타터)를 포크해 시작했습니다. 코드 곳곳에 `meerkit`, `maemusae` 이름이 남아 있으며, 점차 Watch냥 기준으로 정리합니다.
+- 개발 중이라 일부 API는 바뀔 수 있습니다.
