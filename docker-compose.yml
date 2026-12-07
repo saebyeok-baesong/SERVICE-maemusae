@@ -1,4 +1,14 @@
-# 대체용 DB입니다. 기본 DB는 Supabase 로컬이며 루트에서 `npm run db:start`로 켭니다.
+# 로컬 개발용 컨테이너 구성입니다.
+#
+# 1) DB만 (기존 방식): docker compose up -d db
+#    백엔드, 프론트엔드는 호스트에서 uv, npm 으로 띄웁니다. 자세한 순서는 README "직접 실행하고 싶다면".
+#
+# 2) 전체 컨테이너 (profile app): docker compose --profile app up -d --build --wait
+#    db, mailpit, s3(S3Mock), migrate, api, web, proxy 를 띄웁니다. 브라우저는 http://localhost:8080 으로 들어옵니다.
+#    proxy 가 /api 는 api 컨테이너로, 나머지는 web 컨테이너로 보냅니다 (EKS 의 Traefik 과 같은 경로 구조).
+#    프론트 코드를 자주 고치며 HMR 이 필요하면 WEB_UPSTREAM=host.docker.internal:3000 으로 바꾸고 호스트에서
+#    `cd frontend && npm run dev` 를 띄우세요 (web 컨테이너는 그대로 둬도 안 씁니다).
+#    설정 값은 compose/backend.env (로컬 전용 값만 둡니다). OpenAI 키는 루트 .env 의 OPENAI_API_KEY 로 넘깁니다.
 services:
   db:
     image: postgres:17
@@ -6,8 +16,6 @@ services:
       POSTGRES_USER: starter
       POSTGRES_PASSWORD: starter
       POSTGRES_DB: starter
-    # ports:
-    #   - "5432:5432"
     ports:
       - "${DB_PORT:-5432}:5432"
     volumes:
@@ -21,12 +29,89 @@ services:
       retries: 30
 
   # 로컬 가짜 메일함. 실제로는 아무 데도 보내지 않습니다.
-  # backend/.env 에 MAIL_BACKEND=smtp, MAIL_SMTP_HOST=localhost, MAIL_SMTP_PORT=1025 → 받은 메일은 http://localhost:8025
+  # 호스트 실행: backend/.env 에 MAIL_BACKEND=smtp, MAIL_SMTP_HOST=localhost, MAIL_SMTP_PORT=1025
+  # 컨테이너 실행: compose/backend.env 가 mailpit 으로 보냅니다. 받은 메일은 http://localhost:8025
   mailpit:
     image: axllent/mailpit:v1.27
     ports:
       - "8025:8025" # 웹 화면
       - "1025:1025" # SMTP
+
+  # S3 호환 가짜 저장소. 운영의 S3 public, private 버킷 두 개를 대신합니다.
+  # MinIO 는 2025년 10월부터 커뮤니티 이미지를 내지 않아 Adobe S3Mock 을 씁니다. 인증을 보지 않아 공개 버킷 URL 이 그대로 열립니다.
+  # 컨테이너를 지우면 올린 파일도 사라집니다 (로컬 확인용)
+  s3:
+    profiles: [app]
+    image: adobe/s3mock:5.2.3
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: meerkit-public,meerkit-private
+    ports:
+      - "${S3_PORT:-9090}:9090"
+
+  # 마이그레이션과 로컬 관리자 계정. 한 번 돌고 끝납니다. EKS 의 migrate Job(sync wave 0)과 같은 자리입니다.
+  # api 이미지를 명령만 바꿔 씁니다 (백엔드 Dockerfile 은 마이그레이션을 돌리지 않습니다)
+  migrate:
+    profiles: [app]
+    image: watchnyang-api:local
+    build: ./backend
+    env_file: compose/backend.env
+    command: ["sh", "-c", "alembic upgrade head && python -m app.users.seed"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    profiles: [app]
+    image: watchnyang-api:local
+    build: ./backend
+    env_file: compose/backend.env
+    environment:
+      # 키가 없으면 가짜 LLM 으로 분석합니다 (키 없이 전체 흐름 확인)
+      LLM_PROVIDER: ${LLM_PROVIDER:-fake}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "${API_PORT:-8000}:8000" # API 문서 http://localhost:8000/docs
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      s3:
+        condition: service_started
+      mailpit:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # 프론트엔드 운영 이미지(#5). API 요청은 proxy 가 먼저 나누므로 web 컨테이너 자체는 api 주소를 몰라도 됩니다.
+  # NEXT_PUBLIC_SITE_URL 은 next build 때 번들(sitemap, OG 등)에 고정되므로 런타임 environment 가 아니라 build.args 로 넘깁니다
+  web:
+    profiles: [app]
+    image: watchnyang-web:local
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_SITE_URL: http://localhost:8080
+
+  # EKS 의 Traefik 자리. /api 는 api, 나머지는 web(프론트엔드)
+  proxy:
+    profiles: [app]
+    image: nginx:1.29-alpine
+    environment:
+      # 기본은 web 컨테이너. 호스트의 npm run dev(HMR)를 쓰려면 host.docker.internal:3000 으로 바꿉니다
+      WEB_UPSTREAM: ${WEB_UPSTREAM:-web:3000}
+    volumes:
+      - ./compose/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    ports:
+      - "${PROXY_PORT:-8080}:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # WEB_UPSTREAM 을 호스트 npm run dev 로 바꿔 쓸 때 Linux 에서도 닿게 합니다
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_started
 
 volumes:
   pgdata:
