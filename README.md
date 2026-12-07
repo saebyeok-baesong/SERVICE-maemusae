@@ -60,12 +60,16 @@ compose/              전체 컨테이너 실행용 설정 (backend.env, nginx)
 필요한 것: Docker, Node.js, [uv](https://docs.astral.sh/uv/)
 
 ```bash
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
 docker compose up -d db
 cd backend && uv sync && uv run alembic upgrade head && uv run python -m app.users.seed
 uv run uvicorn app.main:app --reload
 # 다른 터미널
 cd frontend && npm install && npm run dev
 ```
+
+`backend/.env`는 DB 접속정보 등 로컬 기본값 그대로 써도 동작합니다. 실제 AI 분석이 필요하면 `LLM_PROVIDER=openai`와 `OPENAI_API_KEY`를 채우세요(비워 두면 `fake`로 동작).
 
 | 서비스 | 주소 |
 | --- | --- |
