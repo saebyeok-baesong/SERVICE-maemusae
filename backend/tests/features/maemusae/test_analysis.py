@@ -393,16 +393,26 @@ def test_failure_stops_queued_calls(client, db, owner, docs_url, fake_llm, monke
     quota = LLMRateLimitedError("LLM_QUOTA_EXCEEDED", "한도")
     fake_llm.responses = [quota] + [{"requirements": [_req("후보", quote=None)]} for _ in range(3)]
 
-    # 실패를 바로 던지면 메인 스레드가 "멈춤" 신호를 켜기 전에, 쉬는 일꾼이 다음 호출을 먼저 집어갈 수 있다 (CI에서 가끔 실패).
-    # 첫 호출이 실패로 끝나기 직전 살짝 쉬어서, 메인 스레드가 그 사이 신호를 켤 여유를 준다
-    original_next = fake_llm._next
+    # 레이스: 1번 호출이 실패하면 메인 스레드가 "멈춤" 신호(stop)를 켜는데, 쉬고 있던 일꾼은 GIL 을 계속 들고 있어서
+    # 그 신호가 켜지기 전에 바로 다음 호출을 집어가 버릴 수 있다 (CI에서 가끔 실패: assert 4 < 4).
+    # 2번째 호출부터는 stop 을 확인하기 전에 살짝 쉬게 해서, 그 사이 메인 스레드가 GIL 을 받아 신호를 켤 여유를 준다
+    real_retrying = runner._retrying
+    seen = {"n": 0}
 
-    def _next_with_delay():
-        if fake_llm.responses and isinstance(fake_llm.responses[0], BaseException):
+    def _retrying_with_delay(call, step, fallback=None):
+        index = seen["n"]
+        seen["n"] += 1
+        inner = real_retrying(call, step, fallback)
+        if index == 0:
+            return inner
+
+        def delayed(stop):
             time.sleep(0.05)
-        return original_next()
+            return inner(stop)
 
-    monkeypatch.setattr(fake_llm, "_next", _next_with_delay)
+        return delayed
+
+    monkeypatch.setattr(runner, "_retrying", _retrying_with_delay)
 
     assert _analyze(client, docs_url, owner).status_code == 202
 
