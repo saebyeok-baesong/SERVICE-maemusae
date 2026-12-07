@@ -1,6 +1,7 @@
 """매무새 AI 분석 (M3-1): 시작 202 → 뒤에서 분석 → 진행률·후보·근거, 크기별 방식, 실패·멈춤 정리, 권한, 로그"""
 
 import logging
+import time
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 
@@ -391,6 +392,17 @@ def test_failure_stops_queued_calls(client, db, owner, docs_url, fake_llm, monke
     monkeypatch.setattr(runner, "ThreadPoolExecutor", lambda **kw: real_pool(max_workers=1))
     quota = LLMRateLimitedError("LLM_QUOTA_EXCEEDED", "한도")
     fake_llm.responses = [quota] + [{"requirements": [_req("후보", quote=None)]} for _ in range(3)]
+
+    # 실패를 바로 던지면 메인 스레드가 "멈춤" 신호를 켜기 전에, 쉬는 일꾼이 다음 호출을 먼저 집어갈 수 있다 (CI에서 가끔 실패).
+    # 첫 호출이 실패로 끝나기 직전 살짝 쉬어서, 메인 스레드가 그 사이 신호를 켤 여유를 준다
+    original_next = fake_llm._next
+
+    def _next_with_delay():
+        if fake_llm.responses and isinstance(fake_llm.responses[0], BaseException):
+            time.sleep(0.05)
+        return original_next()
+
+    monkeypatch.setattr(fake_llm, "_next", _next_with_delay)
 
     assert _analyze(client, docs_url, owner).status_code == 202
 
