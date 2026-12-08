@@ -3,6 +3,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/.env.example 의 예시 값. 운영에서 이 값 그대로면 시작을 막습니다.
 EXAMPLE_JWT_SECRET_KEY = "change-me-to-a-random-string-of-32-bytes-or-more"
+EXAMPLE_AUDIT_HMAC_KEY = "change-me-to-a-separate-audit-log-hmac-key-32bytes"
 _LOCAL_HOSTS = ("localhost", "127.0.0.1")
 
 
@@ -12,6 +13,8 @@ class Settings(BaseSettings):
     app_env: str = "local"
     log_level: str = "INFO"
     log_format: str = ""  # json | text. 비우면 APP_ENV=local 은 text, 그 밖은 json
+    audit_hmac_key: str = EXAMPLE_AUDIT_HMAC_KEY
+    audit_tenant_id: str = "watchnyang-default"
     database_url: str
     test_database_url: str = ""  # pytest 전용 DB 주소, 비우면 DATABASE_URL 사용
     jwt_secret_key: str
@@ -91,6 +94,8 @@ class Settings(BaseSettings):
             problems.append("MAIL_BACKEND: smtp 로 설정하세요 (console·fake 는 메일이 실제로 나가지 않음)")
         if any(host in self.frontend_base_url for host in _LOCAL_HOSTS):
             problems.append("FRONTEND_BASE_URL: 운영 프론트 주소로 바꾸세요 (메일 속 링크에 쓰임)")
+        if len(self.audit_hmac_key) < 32 or self.audit_hmac_key == EXAMPLE_AUDIT_HMAC_KEY:
+            problems.append("AUDIT_HMAC_KEY: 로그 전용 32자 이상 임의 키로 바꾸세요")
         return problems
 
     def check_production(self) -> None:

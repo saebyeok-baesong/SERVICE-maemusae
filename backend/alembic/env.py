@@ -2,6 +2,7 @@ from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config, pool
 
+import app.audit.models
 import app.auth.models
 import app.codes.models
 import app.features.maemusae.ai_keys.models

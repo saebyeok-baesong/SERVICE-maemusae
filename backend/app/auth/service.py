@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import BackgroundTasks
 from sqlalchemy.orm import Session
 
+from app.audit import service as audit_service
 from app.auth import repository as auth_repository
 from app.auth.models import (
     EmailVerification,
@@ -80,37 +81,109 @@ def _locked_error(locked_until: datetime) -> AuthError:
     )
 
 
-def _record_login_failure(db: Session, user: User) -> None:
+def _record_login_failure(db: Session, user: User) -> bool:
     user.failed_login_count = (user.failed_login_count or 0) + 1
     max_attempts = settings.login_lock_max_attempts
+    newly_locked = False
     if max_attempts > 0 and user.failed_login_count >= max_attempts:
         user.locked_until = _now() + timedelta(minutes=settings.login_lock_minutes)
         user.failed_login_count = 0
+        newly_locked = True
     db.commit()
+    return newly_locked
 
 
 def authenticate(db: Session, login_id: str, password: str) -> User:
     user = repository.get_by_login_id(db, login_id.strip().lower())
-    # 소셜로만 가입한 계정(has_password=false)은 없는 계정과 같은 응답 (가입 방식을 알려 주지 않음)
     if user is None or user.deleted_at is not None or not user.has_password:
         verify_dummy_password(password)
+        audit_service.record_event(
+            db,
+            event_name="auth.login_failed",
+            level="WARN",
+            outcome="failure",
+            subject_login_id=login_id,
+            error_code="INVALID_CREDENTIALS",
+        )
         raise AuthError("INVALID_CREDENTIALS", "아이디 또는 비밀번호가 올바르지 않습니다.")
     if user.locked_until is not None and user.locked_until > _now():
+        audit_service.record_event(
+            db,
+            event_name="auth.login_failed",
+            level="WARN",
+            outcome="failure",
+            subject_login_id=login_id,
+            rule_id="A-01",
+            error_code="ACCOUNT_LOCKED",
+        )
         raise _locked_error(user.locked_until)
     if not verify_password(password, user.hashed_password):
-        _record_login_failure(db, user)
-        if user.locked_until is not None and user.locked_until > _now():
+        newly_locked = _record_login_failure(db, user)
+        if newly_locked and user.locked_until is not None:
+            ev = audit_service.record_event(
+                db,
+                event_name="auth.login_failed",
+                level="WARN",
+                outcome="failure",
+                subject_login_id=login_id,
+                rule_id="A-01",
+                error_code="ACCOUNT_LOCKED",
+                detail_meta={"attempts": settings.login_lock_max_attempts},
+            )
+            audit_service.open_incident(
+                db,
+                rule_id="A-01",
+                severity="P4",
+                detection_event=ev,
+                detection_meta={
+                    "attempts": settings.login_lock_max_attempts,
+                    "lock_minutes": settings.login_lock_minutes,
+                },
+                resources=[("user", user.id, "affected")],
+            )
             raise _locked_error(user.locked_until)
+        audit_service.record_event(
+            db,
+            event_name="auth.login_failed",
+            level="WARN",
+            outcome="failure",
+            subject_login_id=login_id,
+            error_code="INVALID_CREDENTIALS",
+            detail_meta={"failed_count": user.failed_login_count},
+        )
         raise AuthError("INVALID_CREDENTIALS", "아이디 또는 비밀번호가 올바르지 않습니다.")
     if user.deactivated_at is not None:
+        audit_service.record_event(
+            db,
+            event_name="auth.login_failed",
+            level="WARN",
+            outcome="failure",
+            subject_login_id=login_id,
+            error_code="WITHDRAWN_USER",
+        )
         raise AuthError("WITHDRAWN_USER", "탈퇴한 계정입니다.")
     if not user.is_active:
+        audit_service.record_event(
+            db,
+            event_name="auth.login_failed",
+            level="WARN",
+            outcome="failure",
+            subject_login_id=login_id,
+            error_code="INACTIVE_USER",
+        )
         raise AuthError("INACTIVE_USER", "비활성화된 계정입니다. 관리자에게 문의하세요.")
 
     user.failed_login_count = 0
     user.locked_until = None
     user.last_login_at = _now()
     db.commit()
+    audit_service.record_event(
+        db,
+        event_name="auth.login_succeeded",
+        level="INFO",
+        outcome="success",
+        actor_user_id=user.id,
+    )
     return user
 
 
@@ -168,6 +241,23 @@ def refresh_tokens(db: Session, token: str) -> tuple[str, str | None] | None:
         revoked = auth_repository.revoke_refresh_family(db, row.family_id, now)
         db.commit()
         logger.warning("리프레시 토큰 재사용 감지: 같은 로그인의 토큰 폐기 user_id=%s revoked=%s", user.id, revoked)
+        ev = audit_service.record_event(
+            db,
+            event_name="auth.refresh_reused",
+            level="ERROR",
+            outcome="failure",
+            actor_user_id=user.id,
+            rule_id="A-03",
+            detail_meta={"revoked_count": revoked},
+        )
+        audit_service.open_incident(
+            db,
+            rule_id="A-03",
+            severity="P2",
+            detection_event=ev,
+            detection_meta={"revoked_count": revoked},
+            resources=[("user", user.id, "affected")],
+        )
         return None
     new_token, new_row = _new_refresh_token(db, user, row.family_id)
     row.revoked_at = now

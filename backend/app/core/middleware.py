@@ -12,7 +12,12 @@ import uuid
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.exceptions import error_body
-from app.core.request_context import reset_request_id, set_request_id
+from app.core.request_context import (
+    reset_client_ip,
+    reset_request_id,
+    set_client_ip,
+    set_request_id,
+)
 
 logger = logging.getLogger("app.access")
 error_logger = logging.getLogger("app.error")
@@ -29,6 +34,15 @@ def _incoming_request_id(scope: Scope) -> str | None:
             return candidate if _SAFE_REQUEST_ID.match(candidate) else None
     return None
 
+def _route_template(scope: Scope) -> str:
+    route_path = getattr(scope.get("route"), "path", None)
+    if not route_path:
+        return "[UNMATCHED]"
+    raw_parts = [p for p in scope.get("path", "").split("/") if p]
+    route_parts = [p for p in route_path.split("/") if p]
+    prefix_len = max(0, len(raw_parts) - len(route_parts))
+    return "/" + "/".join(raw_parts[:prefix_len] + route_parts)
+
 
 class RequestContextMiddleware:
     def __init__(self, app: ASGIApp):
@@ -41,6 +55,8 @@ class RequestContextMiddleware:
 
         request_id = _incoming_request_id(scope) or uuid.uuid4().hex
         token = set_request_id(request_id)
+        client = scope.get("client")
+        ip_token = set_client_ip(client[0] if client else None)
         started = time.perf_counter()
         status_code = 500
         response_started = False
@@ -77,18 +93,22 @@ class RequestContextMiddleware:
                 )
                 await send_with_id({"type": "http.response.body", "body": body})
         finally:
-            # 경로만 남기고 쿼리 문자열·본문·헤더(토큰)는 남기지 않습니다.
+            # route = scope.get("route")
+            # route_template = getattr(route, "path", None) or "[UNMATCHED]"
+            route_template = _route_template(scope)
             logger.info(
                 "%s %s %s %.1fms",
                 scope.get("method"),
-                scope.get("path"),
+                route_template,
                 status_code,
                 (time.perf_counter() - started) * 1000,
                 extra={
                     "method": scope.get("method"),
-                    "path": scope.get("path"),
+                    "path": route_template,
+                    "route": route_template,
                     "status": status_code,
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                 },
             )
+            reset_client_ip(ip_token)
             reset_request_id(token)
