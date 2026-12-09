@@ -381,6 +381,28 @@ def test_retry_gives_up_and_skips_errors_that_will_not_change(client, db, owner,
     assert (progress["status"], progress["error_code"]) == ("FAILED", "LLM_NOT_CONFIGURED")
 
 
+def test_litellm_budget_exceeded_422_is_not_retried_by_runner(client, db, owner, docs_url, fake_llm, monkeypatch):
+    import httpx
+    import openai
+
+    monkeypatch.setattr(mms_settings, "mms_batch_retries", 2)
+    _add_text(client, docs_url, owner)
+    req = httpx.Request("POST", "http://litellm.watchnyang.svc:4000/v1/chat/completions")
+    res = httpx.Response(
+        422,
+        request=req,
+        json={"error": {"message": "Budget has been exceeded", "type": "budget_exceeded", "code": "budget_exceeded"}},
+    )
+    exc = openai.UnprocessableEntityError("Budget exceeded", response=res, body=res.json()["error"])
+    fake_llm.responses = [exc, {"requirements": [_req("쓰이지 않음")]}]
+
+    assert _analyze(client, docs_url, owner).status_code == 202
+
+    assert len(fake_llm.calls) == 1  # 예산 초과(422)는 재시도하지 않고 즉시 실패
+    progress = client.get(f"{docs_url}/analysis", headers=owner).json()
+    assert (progress["status"], progress["error_code"]) == ("FAILED", "LLM_QUOTA_EXCEEDED")
+
+
 def test_failure_stops_queued_calls(client, db, owner, docs_url, fake_llm, monkeypatch):
     from app.llm.errors import LLMRateLimitedError
 

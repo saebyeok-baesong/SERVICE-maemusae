@@ -14,6 +14,8 @@ class LLMSettings(BaseSettings):
     # openai | fake. fake 는 키 없이 예시 응답을 돌려주는 로컬·테스트용 (운영에서는 시작을 막음)
     llm_provider: str = "openai"
     llm_model: str = "gpt-4o-mini"
+    # 서버 키 호출만 보낼 프록시 주소 (예: LiteLLM http://litellm.watchnyang.svc:4000). 비우면 공급자 기본 주소
+    llm_base_url: str = ""
     openai_api_key: str = ""
     llm_temperature: float = 0.2
     llm_timeout_seconds: int = 60  # 호출 1번의 시간 제한
