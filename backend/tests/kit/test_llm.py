@@ -128,6 +128,14 @@ def _provider_error(name: str, **attrs) -> Exception:
         ("APITimeoutError", {}, "LLM_TIMEOUT", 504),
         ("RateLimitError", {}, "LLM_RATE_LIMITED", 429),
         ("RateLimitError", {"code": "insufficient_quota"}, "LLM_QUOTA_EXCEEDED", 429),
+        ("UnprocessableEntityError", {"code": "budget_exceeded"}, "LLM_QUOTA_EXCEEDED", 429),
+        ("UnprocessableEntityError", {"type": "budget_exceeded", "code": "400"}, "LLM_QUOTA_EXCEEDED", 429),
+        (
+            "UnprocessableEntityError",
+            {"body": {"error": {"type": "budget_exceeded", "message": "sk-secret"}}},
+            "LLM_QUOTA_EXCEEDED",
+            429,
+        ),
         ("AuthenticationError", {}, "LLM_AUTH_FAILED", 503),
         ("BadRequestError", {"code": "context_length_exceeded"}, "LLM_INPUT_TOO_LONG", 413),
         ("APIConnectionError", {}, "LLM_PROVIDER_ERROR", 502),
@@ -167,13 +175,49 @@ def test_unknown_provider_is_not_configured(monkeypatch):
 
 
 def test_openai_model_uses_settings(monkeypatch):
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
     monkeypatch.setattr(llm_settings, "llm_provider", "openai")
     monkeypatch.setattr(llm_settings, "openai_api_key", "sk-test-not-real")
+    monkeypatch.setattr(llm_settings, "llm_base_url", "")
     monkeypatch.setattr(llm_settings, "llm_timeout_seconds", 12)
     model = get_chat_model()  # 네트워크 호출 없음 (객체만 생성)
     assert isinstance(model, BaseChatModel)
     assert model.model_name == llm_settings.llm_model
     assert model.request_timeout == 12
+    assert model.openai_api_base is None
+
+
+def test_llm_base_url_applies_only_to_server_key(monkeypatch):
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    monkeypatch.setattr(llm_settings, "llm_provider", "openai")
+    monkeypatch.setattr(llm_settings, "openai_api_key", "sk-server-not-real")
+    monkeypatch.setattr(llm_settings, "llm_base_url", "http://litellm.watchnyang.svc:4000")
+
+    server_model = get_chat_model()
+    assert server_model.openai_api_base == "http://litellm.watchnyang.svc:4000"
+
+    user_model = get_chat_model(api_key="sk-user-not-real")
+    assert user_model.openai_api_base is None
+
+
+def test_litellm_422_budget_exceeded_is_not_retried(fake_llm):
+    import httpx
+    import openai
+
+    req = httpx.Request("POST", "http://litellm.watchnyang.svc:4000/v1/chat/completions")
+    res = httpx.Response(
+        422,
+        request=req,
+        json={"error": {"message": "Budget has been exceeded", "type": "budget_exceeded", "code": "budget_exceeded"}},
+    )
+    exc = openai.UnprocessableEntityError("Budget exceeded", response=res, body=res.json()["error"])
+    assert openai.OpenAI(api_key="sk-test")._should_retry(res) is False
+
+    fake_llm.responses.extend([exc, GOOD])
+    with pytest.raises(LLMError) as e:
+        invoke_structured(load_prompt(PROMPT), MeetingSummary, {"notes": NOTES})
+    assert (e.value.code, e.value.status_code) == ("LLM_QUOTA_EXCEEDED", 429)
+    assert len(fake_llm.calls) == 1
 
 
 def test_fake_provider(monkeypatch):

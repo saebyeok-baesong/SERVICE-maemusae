@@ -36,6 +36,7 @@ def get_chat_model(*, api_key: str | None = None, model_name: str | None = None)
     """설정값(LLM_PROVIDER, LLM_MODEL, 키, 온도, 시간 제한)으로 모델을 만듭니다.
 
     api_key 를 주면 서버 키 대신 그 키를 씁니다 (사용자가 입력한 키). 키는 저장하지 않고 로그에도 남기지 않습니다.
+    LLM_BASE_URL 은 서버 키를 쓸 때만 적용합니다 (사용자 키는 공급자로 직접 호출).
     model_name 을 주면 LLM_MODEL 대신 그 모델을 씁니다 (허용 여부는 호출하는 쪽에서 검사).
 
     FastAPI 의존성으로도 쓸 수 있습니다: model = Depends(get_chat_model)
@@ -49,11 +50,13 @@ def get_chat_model(*, api_key: str | None = None, model_name: str | None = None)
     key = api_key or _api_key(provider)
     if not key:
         raise not_configured()
+    base_url = (llm_settings.llm_base_url.strip() or None) if not api_key else None
     try:
         return init_chat_model(
             model_name or llm_settings.llm_model,
             model_provider=provider,
             api_key=key,
+            base_url=base_url,
             temperature=llm_settings.llm_temperature,
             timeout=llm_settings.llm_timeout_seconds,
             max_retries=llm_settings.llm_max_retries,
