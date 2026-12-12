@@ -1,8 +1,10 @@
 # CLAUDE.md
 
-Watch냥 서비스 저장소에서 Claude가 따를 작업 규칙입니다. 한 줄 소개: **"밤새 지켜보고, 아침에 보고서 한 장으로 말합니다."**
+매무새 서비스 저장소(`saebyeok-baesong/SERVICE-maemusae`)에서 Claude가 따를 작업 규칙입니다.
 
-이 저장소는 SNACKCUP/maemusae(MeerKit 스타터)를 포크해 시작했습니다. 코드에 남은 `meerkit`, `maemusae` 이름은 포크 원본의 흔적이며, 새 기능은 Watch냥 기준으로 만듭니다.
+매무새와 와치냥(감시, 보고 플랫폼)은 별개 서비스입니다. 같은 EKS 클러스터 안에서 매무새는 `maemusae` namespace, 와치냥은 `watchnyang` namespace로 나뉩니다. 매무새는 와치냥이 감시하는 대상이고, 로그와 지표를 정해진 형식으로 내보내는 것까지가 이 저장소의 몫입니다.
+
+이 저장소는 SNACKCUP/maemusae(MeerKit 스타터)를 포크해 시작했습니다. 코드에 남은 `meerkit` 이름은 포크 원본의 흔적입니다. 저장소 이름은 2026-12-11에 `SERVICE-watch-nyang`에서 `SERVICE-maemusae`로 바뀌었고, 옛 이름에는 다른 저장소가 있습니다.
 
 ## 역할 경계
 
@@ -36,8 +38,8 @@ Watch냥 서비스 저장소에서 Claude가 따를 작업 규칙입니다. 한 
 ## 개발 규칙
 
 - 기능 하나당 브랜치 하나, PR 하나로 올립니다.
-- PR의 base는 반드시 **이 저장소(`saebyeok-baesong/SERVICE-watch-nyang`)의 `main`** 입니다. 포크 원본(`SNACKCUP/maemusae`)으로 보내지 않습니다.
-  - CLI로 올릴 때는 `gh pr create --repo saebyeok-baesong/SERVICE-watch-nyang --base main` 처럼 저장소를 직접 지정합니다.
+- PR의 base는 반드시 **이 저장소(`saebyeok-baesong/SERVICE-maemusae`)의 `main`** 입니다. 포크 원본(`SNACKCUP/maemusae`)으로 보내지 않습니다.
+  - CLI로 올릴 때는 `gh pr create --repo saebyeok-baesong/SERVICE-maemusae --base main` 처럼 저장소를 직접 지정합니다.
 - API 키, 토큰, 비밀번호, 실제 로그 원문을 코드·문서·커밋·PR에 넣지 않습니다. 설정은 환경 변수로 분리합니다.
 - 실행 방법과 폴더 구조는 `README.md`를 봅니다. 백엔드는 `backend/`(FastAPI), 프론트엔드는 `frontend/`(Next.js)입니다.
 - 프론트엔드 코드를 쓰기 전에 `frontend/AGENTS.md`의 안내(설치된 Next.js 문서 확인)를 따릅니다.
