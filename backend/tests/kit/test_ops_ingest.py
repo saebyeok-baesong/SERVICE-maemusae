@@ -79,6 +79,21 @@ def test_audit_events_are_sent_as_stored(ops, client, db, make_user):
     assert {auth for _, auth, _ in ops.received} == {"Bearer test-token"}
 
 
+def test_audit_event_in_an_outer_transaction_is_sent_only_after_commit(ops, client, db, make_user):
+    from app.audit import service as audit_service
+
+    user = make_user("user01")
+    audit_service.record_event(db, event_name="auth.login_failed", actor_user_id=user.id, commit=False)
+    db.rollback()
+    kept = audit_service.record_event(db, event_name="auth.login_succeeded", actor_user_id=user.id, commit=False)
+    time.sleep(1.5)
+    assert ops.events() == []
+
+    db.commit()
+    _wait_for(lambda: len(ops.events()) == 1)
+    assert ops.events() == [kept.payload]
+
+
 def test_unhandled_exception_event_and_http_summary(ops, monkeypatch):
     monkeypatch.setenv("HOSTNAME", "api-7c9d4b-x2k8q")
     app = create_app()

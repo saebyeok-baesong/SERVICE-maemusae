@@ -7,7 +7,7 @@ import logging
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from app.audit.models import AuditChainHead, AuditLog
@@ -122,9 +122,24 @@ def record_event(
 
     if commit:
         db.commit()
+        ingest.sender.send_event(payload)
     else:
         db.flush()
+        db.info.setdefault(_UNSENT, []).append(payload)
     audit_logger.info(event_name, extra={"audit_event": payload})
-    ingest.sender.send_event(payload)
     return row
+
+
+_UNSENT = "ops_ingest_unsent"
+
+
+@event.listens_for(Session, "after_commit")
+def _send_committed(session: Session) -> None:
+    for payload in session.info.pop(_UNSENT, []):
+        ingest.sender.send_event(payload)
+
+
+@event.listens_for(Session, "after_rollback")
+def _drop_rolled_back(session: Session) -> None:
+    session.info.pop(_UNSENT, None)
 
