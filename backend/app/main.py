@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CollectorRegistry
@@ -6,6 +8,7 @@ from sqlalchemy import text
 
 from app.api import api_router
 from app.auth.principal import load_principal
+from app.core import ingest
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.exceptions import AppError, register_exception_handlers
@@ -38,6 +41,13 @@ class ServiceUnavailableError(AppError):
     status_code = 503
 
 
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    ingest.sender.start()
+    yield
+    ingest.sender.stop()
+
+
 def create_app() -> FastAPI:
     setup_logging()
     check_startup()  # 운영(APP_ENV=production)에서 위험한 설정이면 시작하지 않음
@@ -47,6 +57,7 @@ def create_app() -> FastAPI:
         docs_url="/docs" if docs else None,
         redoc_url="/redoc" if docs else None,
         openapi_url="/openapi.json" if docs else None,
+        lifespan=lifespan,
         # 요청마다 현재 사용자를 채웁니다. 권한 검사(app.core.principal.require_*)는 이 값만 읽습니다.
         dependencies=[Depends(load_principal)],
     )

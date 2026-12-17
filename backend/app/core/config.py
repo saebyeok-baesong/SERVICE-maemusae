@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     log_format: str = ""  # json | text. 비우면 APP_ENV=local 은 text, 그 밖은 json
     audit_hmac_key: str = EXAMPLE_AUDIT_HMAC_KEY
     audit_tenant_id: str = "watchnyang-default"
+    # 와치냥 통합 API (SPEC contracts/service-ingest.md). 비우면 이벤트와 1분 요약을 보내지 않음
+    ops_ingest_url: str = ""
+    ops_ingest_token: str = ""
     database_url: str
     test_database_url: str = ""  # pytest 전용 DB 주소, 비우면 DATABASE_URL 사용
     jwt_secret_key: str

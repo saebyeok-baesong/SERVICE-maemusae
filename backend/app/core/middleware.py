@@ -11,6 +11,8 @@ import uuid
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.core import ingest
+from app.core.common_event import unhandled_exception_event
 from app.core.exceptions import error_body
 from app.core.request_context import (
     reset_client_ip,
@@ -23,6 +25,7 @@ logger = logging.getLogger("app.access")
 error_logger = logging.getLogger("app.error")
 
 REQUEST_ID_HEADER = "x-request-id"
+_NOT_COUNTED = {"/health", "/health/ready", "/metrics"}
 # 밖에서 들어온 요청 ID는 안전한 모양일 때만 이어 씁니다 (로그 주입 방지)
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
@@ -76,6 +79,7 @@ class RequestContextMiddleware:
         except Exception as exc:
             # 내부 메시지는 응답에 넣지 않고, 스택은 같은 요청 ID로 로그에 남깁니다.
             error_logger.exception("처리하지 못한 오류 %s", type(exc).__name__)
+            ingest.sender.send_event(unhandled_exception_event(exc))
             status_code = 500
             if not response_started:
                 body = json.dumps(
@@ -110,5 +114,7 @@ class RequestContextMiddleware:
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                 },
             )
+            if scope.get("path") not in _NOT_COUNTED:
+                ingest.sender.count_request(status_code)
             reset_client_ip(ip_token)
             reset_request_id(token)
