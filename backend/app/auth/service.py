@@ -128,7 +128,8 @@ def authenticate(db: Session, login_id: str, password: str) -> User:
                 subject_login_id=login_id,
                 rule_id="A-01",
                 error_code="ACCOUNT_LOCKED",
-                detail_meta={"attempts": settings.login_lock_max_attempts},
+                failed_count=settings.login_lock_max_attempts,
+                lock_threshold=settings.login_lock_max_attempts,
             )
             audit_service.open_incident(
                 db,
@@ -149,7 +150,7 @@ def authenticate(db: Session, login_id: str, password: str) -> User:
             outcome="failure",
             subject_login_id=login_id,
             error_code="INVALID_CREDENTIALS",
-            detail_meta={"failed_count": user.failed_login_count},
+            failed_count=user.failed_login_count,
         )
         raise AuthError("INVALID_CREDENTIALS", "아이디 또는 비밀번호가 올바르지 않습니다.")
     if user.deactivated_at is not None:
@@ -248,7 +249,7 @@ def refresh_tokens(db: Session, token: str) -> tuple[str, str | None] | None:
             outcome="failure",
             actor_user_id=user.id,
             rule_id="A-03",
-            detail_meta={"revoked_count": revoked},
+            revoked_count=revoked,
         )
         audit_service.open_incident(
             db,
