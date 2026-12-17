@@ -120,7 +120,7 @@ def authenticate(db: Session, login_id: str, password: str) -> User:
     if not verify_password(password, user.hashed_password):
         newly_locked = _record_login_failure(db, user)
         if newly_locked and user.locked_until is not None:
-            ev = audit_service.record_event(
+            audit_service.record_event(
                 db,
                 event_name="auth.login_failed",
                 level="WARN",
@@ -130,17 +130,6 @@ def authenticate(db: Session, login_id: str, password: str) -> User:
                 error_code="ACCOUNT_LOCKED",
                 failed_count=settings.login_lock_max_attempts,
                 lock_threshold=settings.login_lock_max_attempts,
-            )
-            audit_service.open_incident(
-                db,
-                rule_id="A-01",
-                severity="P4",
-                detection_event=ev,
-                detection_meta={
-                    "attempts": settings.login_lock_max_attempts,
-                    "lock_minutes": settings.login_lock_minutes,
-                },
-                resources=[("user", user.id, "affected")],
             )
             raise _locked_error(user.locked_until)
         audit_service.record_event(
@@ -242,7 +231,7 @@ def refresh_tokens(db: Session, token: str) -> tuple[str, str | None] | None:
         revoked = auth_repository.revoke_refresh_family(db, row.family_id, now)
         db.commit()
         logger.warning("리프레시 토큰 재사용 감지: 같은 로그인의 토큰 폐기 user_id=%s revoked=%s", user.id, revoked)
-        ev = audit_service.record_event(
+        audit_service.record_event(
             db,
             event_name="auth.refresh_reused",
             level="ERROR",
@@ -250,14 +239,6 @@ def refresh_tokens(db: Session, token: str) -> tuple[str, str | None] | None:
             actor_user_id=user.id,
             rule_id="A-03",
             revoked_count=revoked,
-        )
-        audit_service.open_incident(
-            db,
-            rule_id="A-03",
-            severity="P2",
-            detection_event=ev,
-            detection_meta={"revoked_count": revoked},
-            resources=[("user", user.id, "affected")],
         )
         return None
     new_token, new_row = _new_refresh_token(db, user, row.family_id)

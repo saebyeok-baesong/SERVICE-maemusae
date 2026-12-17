@@ -65,8 +65,6 @@ def test_every_record_event_path_matches_schema(client, db, make_user, monkeypat
         ("auth.login_failed", "ACCOUNT_LOCKED", "A-01"),
         ("auth.login_succeeded", None, None),
         ("auth.refresh_reused", None, "A-03"),
-        ("incident.opened", None, "A-01"),
-        ("incident.opened", None, "A-03"),
     }
 
     locks = [p["security"] for p in payloads if p["error"]["code"] == "ACCOUNT_LOCKED"]

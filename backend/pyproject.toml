@@ -12,6 +12,7 @@ dependencies = [
     "boto3>=1.43.119",
     "cryptography>=50.0.2",
     "fastapi>=0.143.3",
+    "httpx>=0.28.1",
     "langchain>=1.4.6",
     "langchain-openai>=1.7.2",
     "markitdown[docx,pdf,pptx,xlsx]>=0.1.8",
@@ -38,7 +39,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28.1",
     "jsonschema>=4.18",
     "pytest>=9.1.1",
     "ruff>=0.17.1",

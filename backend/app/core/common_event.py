@@ -1,8 +1,12 @@
 """SPEC 공통 이벤트 형식 1.0 (contracts/common-event-format.md). 키를 빼지 않고 값이 없으면 null 을 넣습니다."""
 
-from datetime import datetime
+import os
+import re
+import uuid
+from datetime import UTC, datetime
 
 from app.core.config import settings
+from app.core.request_context import get_request_id
 
 SERVICE = "maemusae-api"
 _ENVIRONMENT = {"dev": "development"}
@@ -87,3 +91,22 @@ def build_event(
             "methods": ["field_policy", "hmac"],
         },
     }
+
+
+def unhandled_exception_event(exc: BaseException) -> dict:
+    """SPEC contracts/service-ingest.md §1 의 app.exception.unhandled"""
+    name = type(exc).__name__.strip("_")
+    event = build_event(
+        event_id=str(uuid.uuid4()),
+        timestamp=datetime.now(UTC),
+        event_name="app.exception.unhandled",
+        category="application",
+        level="ERROR",
+        outcome="failure",
+        request_id=get_request_id(),
+        error_code=re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", name).upper()[:64],
+    )
+    event["infra"]["target"].update(
+        namespace="maemusae", app="api", container="api", pod=os.environ.get("HOSTNAME") or None
+    )
+    return event
