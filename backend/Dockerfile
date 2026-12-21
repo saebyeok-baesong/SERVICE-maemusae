@@ -27,6 +27,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PORT=8000
 EXPOSE 8000
 
-# 호스팅이 주는 PORT 로 띄웁니다. 앞단 프록시(Render)의 X-Forwarded-* 헤더를 믿습니다.
+# 호스팅이 주는 PORT 로 띄웁니다. X-Forwarded-* 는 환경 변수 FORWARDED_ALLOW_IPS 에 적은 프록시에서 온 것만 믿습니다.
+# uvicorn 이 이 변수를 직접 읽습니다. 없으면 127.0.0.1 만 믿으므로 배포 환경마다 값을 넣습니다 (README "앞단 프록시 대역").
 # 마이그레이션은 여기서 돌리지 않습니다. 배포 워크플로(.github/workflows/deploy.yml)가 배포 전에 실행합니다.
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers"]
