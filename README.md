@@ -98,6 +98,19 @@ docker compose --profile app up -d --build --wait
 - 포트가 겹치면 루트 `.env`에서 `DB_PORT`, `API_PORT`, `PROXY_PORT`, `S3_PORT`를 바꿉니다.
 - 내리기: `docker compose --profile app down` (DB까지 지우려면 `-v`)
 
+### 앞단 프록시 대역 (`FORWARDED_ALLOW_IPS`)
+
+api 이미지는 이 환경 변수에 적은 주소에서 온 요청만 `X-Forwarded-For`, `X-Forwarded-Proto`를 믿습니다. 감사 로그의 접속자 IP(`ip_ref`)가 이 값으로 정해집니다. 쉼표로 여러 개를 적을 수 있고 `10.50.200.0/24` 같은 대역도 됩니다.
+
+| 실행 환경 | 값 |
+| --- | --- |
+| 호스트에서 `uv run uvicorn` | 필요 없음. 비우면 이 컴퓨터(`127.0.0.1`, `::1`)만 믿습니다 |
+| `docker compose --profile app` | `*`. `compose/backend.env`에 들어 있습니다 |
+| Render | `*`. Render 환경 변수에 직접 넣습니다 |
+| EKS | 로드밸런서가 있는 서브넷 대역. INFRA 저장소의 `api-config`에서 정합니다 |
+
+`*`는 접속자가 직접 보낸 `X-Forwarded-For`도 그대로 믿어 IP를 속일 수 있습니다. 프록시 대역을 아는 환경에서는 쓰지 않습니다.
+
 ### 예전 PostgreSQL 16 볼륨이 있다면
 
 DB 이미지가 `postgres:17`로 올라, 16으로 만든 `pgdata` 볼륨은 그대로 시작하지 못합니다. 로컬 데이터를 지워도 되면 아래처럼 새로 만듭니다.
