@@ -9,6 +9,7 @@ import re
 import time
 import uuid
 
+from opentelemetry import trace
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core import ingest
@@ -58,6 +59,8 @@ class RequestContextMiddleware:
 
         request_id = _incoming_request_id(scope) or uuid.uuid4().hex
         token = set_request_id(request_id)
+        # 와치냥이 로그, 트레이스, 공통 이벤트를 이 값으로 잇습니다. OTel 이 꺼져 있으면 아무것도 하지 않습니다
+        trace.get_current_span().set_attribute("request_id", request_id)
         client = scope.get("client")
         ip_token = set_client_ip(client[0] if client else None)
         started = time.perf_counter()

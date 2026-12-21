@@ -14,6 +14,7 @@ from app.core.database import SessionLocal
 from app.core.exceptions import AppError, register_exception_handlers
 from app.core.logging import setup_logging
 from app.core.middleware import RequestContextMiddleware
+from app.core.telemetry import setup_telemetry
 from app.crypto.config import production_problems as crypto_production_problems
 from app.features.maemusae.config import (
     production_problems as maemusae_production_problems,
@@ -97,6 +98,7 @@ def create_app() -> FastAPI:
         excluded_handlers=["/metrics", "/health.*"],
         registry=CollectorRegistry(),
     ).instrument(app).expose(app, include_in_schema=False)
+    setup_telemetry(app)
     return app
 
 
