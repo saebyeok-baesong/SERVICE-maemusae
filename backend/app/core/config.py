@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     # 와치냥 통합 API (SPEC contracts/service-ingest.md). 비우면 이벤트와 1분 요약을 보내지 않음
     ops_ingest_url: str = ""
     ops_ingest_token: str = ""
+    # 로컬·개발 전용 로그인 버스트 시뮬레이션 엔드포인트(/api/security-sim/*). 운영에서는 시작을 막음
+    security_sim_enabled: bool = False
     database_url: str
     test_database_url: str = ""  # pytest 전용 DB 주소, 비우면 DATABASE_URL 사용
     jwt_secret_key: str
@@ -99,6 +101,8 @@ class Settings(BaseSettings):
             problems.append("FRONTEND_BASE_URL: 운영 프론트 주소로 바꾸세요 (메일 속 링크에 쓰임)")
         if len(self.audit_hmac_key) < 32 or self.audit_hmac_key == EXAMPLE_AUDIT_HMAC_KEY:
             problems.append("AUDIT_HMAC_KEY: 로그 전용 32자 이상 임의 키로 바꾸세요")
+        if self.security_sim_enabled:
+            problems.append("SECURITY_SIM_ENABLED: 운영(production)에서는 공격 시뮬레이션 엔드포인트를 켜지 마세요")
         return problems
 
     def check_production(self) -> None:
