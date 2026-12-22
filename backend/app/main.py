@@ -19,6 +19,7 @@ from app.crypto.config import production_problems as crypto_production_problems
 from app.features.maemusae.config import (
     production_problems as maemusae_production_problems,
 )
+from app.features.security_sim.router import router as security_sim_router
 from app.llm.config import production_problems as llm_production_problems
 from app.social.config import production_problems as social_production_problems
 from app.storage.config import production_problems as storage_production_problems
@@ -90,6 +91,8 @@ def create_app() -> FastAPI:
         return {"status": "ok", "database": "ok"}
 
     app.include_router(api_router, prefix="/api")
+    if settings.security_sim_enabled and settings.app_env != "production":
+        app.include_router(security_sim_router, prefix="/api")
 
     # Prometheus 수집용 /metrics. /api 밖에 두어 프론트 프록시(/api/*)로는 외부에 열리지 않습니다 (Ingress 에서도 빼 둡니다).
     # 프로브(/health, /health/ready)와 /metrics 자신은 세지 않습니다. status 는 2xx/4xx/5xx 로 묶입니다.
