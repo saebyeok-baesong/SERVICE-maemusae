@@ -6,6 +6,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT 가 없으면(로컬, 테스트) 아무것도 켜지
 
 stdout 로그와 같은 마스킹(redact_pii)을 OTel 경로에도 겁니다. 로그 본문과 속성(스택트레이스 포함)은 보내기 직전에,
 span 은 끝나면 바꿀 수 없어 내보낼 때 새로 만들어 속성, 예외 이벤트, 상태 메시지를 가립니다.
+주소의 ? 뒤는 가리지 않고 지웁니다. 로그인 코드와 검색어는 모양이 정해져 있지 않아 마스킹으로 찾지 못합니다.
 """
 
 import logging
@@ -75,10 +76,18 @@ class RedactLogProcessor(LogRecordProcessor):
         return True
 
 
+def _drop_query(attrs) -> dict:
+    """계측이 서버 span 에는 url.query, 밖으로 보낸 요청의 span 에는 쿼리까지 든 url.full 을 넣습니다."""
+    kept = {k: v for k, v in (attrs or {}).items() if k != "url.query"}
+    if "url.full" in kept:
+        kept["url.full"] = kept["url.full"].partition("?")[0]
+    return kept
+
+
 def redact_span(span: ReadableSpan) -> ReadableSpan:
     return ReadableSpan(
         name=span.name, context=span.context, parent=span.parent, resource=span.resource,
-        attributes=_redact_attrs(span.attributes),
+        attributes=_redact_attrs(_drop_query(span.attributes)),
         events=[Event(e.name, _redact_attrs(e.attributes), e.timestamp) for e in span.events],
         links=span.links, kind=span.kind,
         status=Status(span.status.status_code, _redact(span.status.description)),
