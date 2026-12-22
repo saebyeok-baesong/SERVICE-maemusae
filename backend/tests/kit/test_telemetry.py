@@ -6,9 +6,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import httpx
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.sdk.logs import LoggerProvider
 from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter
 from opentelemetry.sdk.trace import TracerProvider
@@ -66,6 +69,33 @@ def test_span_attributes_exception_events_and_status_are_masked():
     assert out.events[0].attributes["exception.message"] == "token [REDACTED]"
     assert out.status.status_code == StatusCode.ERROR and out.status.description == "실패 [전화번호]"
     assert out.kind == SpanKind.SERVER and out.context.trace_id == span.get_span_context().trace_id
+
+
+def test_query_strings_are_not_sent():
+    """계측 이름 규칙(OTEL_SEMCONV_STABILITY_OPT_IN)은 프로세스에서 한 번만 정해져 따로 띄웁니다."""
+    env = {**os.environ, "OTEL_SEMCONV_STABILITY_OPT_IN": "http"}
+    out = subprocess.run([sys.executable, "-c", "from tests.kit.test_telemetry import print_spans; print_spans()"], env=env,
+                         capture_output=True, text=True, timeout=60, check=False, cwd=Path(__file__).resolve().parents[2])
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert "url.path=/callback" in out.stdout and "http.route=/callback" in out.stdout
+    assert "url.full=https://provider.example/me\n" in out.stdout
+    assert "url.query" not in out.stdout and "s3cret" not in out.stdout
+
+
+def print_spans() -> None:
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(RedactSpanExporter(exporter)))
+    app = FastAPI()
+    app.get("/callback")(lambda: None)
+    FastAPIInstrumentor.instrument_app(app, tracer_provider=provider)
+    TestClient(app).get("/callback?code=s3cret&state=s3cret")
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200))) as client:
+        HTTPXClientInstrumentor().instrument_client(client, tracer_provider=provider)
+        client.get("https://provider.example/me?access_token=s3cret")
+    for span in exporter.get_finished_spans():
+        for key, value in span.attributes.items():
+            print(f"{key}={value}")
 
 
 def test_server_span_carries_the_request_id(db):
